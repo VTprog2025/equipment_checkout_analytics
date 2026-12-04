@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
@@ -8,20 +9,20 @@ import 'screens/equipment_screen.dart';
 import 'screens/borrowers_screen.dart';
 import 'screens/checkouts_screen.dart';
 import 'screens/history_screen.dart';
+import 'screens/analytics_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Configure SQLite for Chrome.
-  databaseFactory = databaseFactoryFfiWeb;
+  if (kIsWeb) {
+    databaseFactory = databaseFactoryFfiWeb;
+  }
 
-  // Open our equipment database before starting the application.
   await DatabaseHelper.database;
 
   runApp(const EquipmentCheckoutApp());
 }
 
-// Main application configuration.
 class EquipmentCheckoutApp extends StatelessWidget {
   const EquipmentCheckoutApp({super.key});
 
@@ -32,7 +33,7 @@ class EquipmentCheckoutApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.indigo,
+          seedColor: const Color(0xFF03244D),
         ),
         useMaterial3: true,
       ),
@@ -41,7 +42,6 @@ class EquipmentCheckoutApp extends StatelessWidget {
   }
 }
 
-// Main navigation screen containing our four sections.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -51,9 +51,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int selectedIndex = 0;
-
-  // Changes when switching sections so each screen
-  // retrieves fresh information from SQLite.
   int refreshVersion = 0;
 
   final List<String> titles = [
@@ -61,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
     'Borrowers',
     'Checkouts',
     'History',
+    'Analytics',
   ];
 
   @override
@@ -71,8 +69,6 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor:
         Theme.of(context).colorScheme.primaryContainer,
       ),
-
-      // Display the selected section.
       body: IndexedStack(
         index: selectedIndex,
         children: [
@@ -88,12 +84,15 @@ class _HomeScreenState extends State<HomeScreen> {
           HistoryScreen(
             key: ValueKey('history-$refreshVersion'),
           ),
+          AnalyticsScreen(
+            key: ValueKey('analytics-$refreshVersion'),
+          ),
         ],
       ),
-
-      // Navigation between the four application sections.
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
+        labelBehavior:
+        NavigationDestinationLabelBehavior.onlyShowSelected,
         onDestinationSelected: (index) {
           setState(() {
             selectedIndex = index;
@@ -116,6 +115,10 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(
             icon: Icon(Icons.history),
             label: 'History',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart),
+            label: 'Analytics',
           ),
         ],
       ),

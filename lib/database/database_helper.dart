@@ -96,10 +96,12 @@ class DatabaseHelper {
     if (name.trim().isEmpty) {
       throw Exception('Equipment name is required.');
     }
+
     if (!['Laptop', 'Camera', 'Tablet', 'Other']
         .contains(category)) {
       throw Exception('Invalid equipment category.');
     }
+
     if (!['Excellent', 'Good', 'Fair', 'Damaged']
         .contains(condition)) {
       throw Exception('Invalid equipment condition.');
@@ -115,6 +117,7 @@ class DatabaseHelper {
       ) async {
     validateEquipment(name, category, condition);
     final db = await database;
+
     return db.insert('equipment', {
       'name': name.trim(),
       'category': category,
@@ -124,6 +127,7 @@ class DatabaseHelper {
 
   static Future<List<Map<String, Object?>>> getEquipment() async {
     final db = await database;
+
     return db.rawQuery('''
       SELECT e.*,
         CASE WHEN EXISTS (
@@ -144,6 +148,7 @@ class DatabaseHelper {
       ) async {
     validateEquipment(name, category, condition);
     final db = await database;
+
     return db.update(
       'equipment',
       {
@@ -158,6 +163,7 @@ class DatabaseHelper {
 
   static Future<int> deleteEquipment(int id) async {
     final db = await database;
+
     return db.transaction((txn) async {
       final history = await txn.query(
         'checkouts',
@@ -190,6 +196,7 @@ class DatabaseHelper {
       ) async {
     validateBorrower(name, email, department);
     final db = await database;
+
     return db.insert('borrowers', {
       'full_name': name.trim(),
       'email': email.trim(),
@@ -199,6 +206,7 @@ class DatabaseHelper {
 
   static Future<List<Map<String, Object?>>> getBorrowers() async {
     final db = await database;
+
     return db.rawQuery('''
       SELECT b.*,
         (SELECT COUNT(*) FROM checkouts c
@@ -217,6 +225,7 @@ class DatabaseHelper {
       ) async {
     validateBorrower(name, email, department);
     final db = await database;
+
     return db.update(
       'borrowers',
       {
@@ -231,6 +240,7 @@ class DatabaseHelper {
 
   static Future<int> deleteBorrower(int id) async {
     final db = await database;
+
     return db.transaction((txn) async {
       final history = await txn.query(
         'checkouts',
@@ -368,5 +378,105 @@ class DatabaseHelper {
       WHERE (? IS NULL OR c.borrower_id = ?)
       ORDER BY c.checkout_date DESC, c.checkout_id DESC
     ''', [today, borrowerId, borrowerId]);
+  }
+
+  // ANALYTICS
+
+  static Future<Map<String, int>> getAnalyticsSummary() async {
+    final db = await database;
+    final today = dateString(DateTime.now());
+
+    final results = await db.rawQuery('''
+      SELECT
+        (SELECT COUNT(*) FROM equipment) AS total,
+        (SELECT COUNT(*) FROM checkouts
+          WHERE return_date IS NULL) AS active,
+        (SELECT COUNT(*) FROM checkouts
+          WHERE return_date IS NULL
+          AND due_date < ?) AS overdue
+    ''', [today]);
+
+    final total = results.first['total'] as int;
+    final active = results.first['active'] as int;
+    final overdue = results.first['overdue'] as int;
+
+    return {
+      'total': total,
+      'available': total - active,
+      'active': active,
+      'overdue': overdue,
+    };
+  }
+
+  static Future<Map<String, int>> getEquipmentDistribution() async {
+    final db = await database;
+
+    final results = await db.rawQuery('''
+      SELECT category, COUNT(*) AS total
+      FROM equipment
+      GROUP BY category
+    ''');
+
+    final distribution = <String, int>{
+      'Laptop': 0,
+      'Camera': 0,
+      'Tablet': 0,
+      'Other': 0,
+    };
+
+    for (final row in results) {
+      distribution[row['category'] as String] =
+      row['total'] as int;
+    }
+
+    return distribution;
+  }
+
+  static Future<Map<String, int>> getMonthlyCheckouts(
+      int months,
+      ) async {
+    if (![3, 6, 12].contains(months)) {
+      throw ArgumentError('Reporting period must be 3, 6, or 12 months.');
+    }
+
+    final db = await database;
+    final now = DateTime.now();
+
+    final start = DateTime(
+      now.year,
+      now.month - months + 1,
+      1,
+    );
+
+    final end = DateTime(now.year, now.month + 1, 1);
+
+    final results = await db.rawQuery('''
+      SELECT substr(checkout_date, 1, 7) AS month,
+        COUNT(*) AS total
+      FROM checkouts
+      WHERE checkout_date >= ?
+        AND checkout_date < ?
+      GROUP BY substr(checkout_date, 1, 7)
+      ORDER BY month
+    ''', [dateString(start), dateString(end)]);
+
+    final activity = <String, int>{};
+
+    for (int i = 0; i < months; i++) {
+      final month = DateTime(
+        start.year,
+        start.month + i,
+        1,
+      );
+
+      activity[dateString(month).substring(0, 7)] = 0;
+    }
+
+    for (final row in results) {
+      activity[row['month'] as String] =
+      row['total'] as int;
+    }
+
+    return activity;
   }
 }
